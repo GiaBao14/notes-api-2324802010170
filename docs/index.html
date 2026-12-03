@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Bài thực hành 1 - Lập trình trên máy ảo đám mây đầu tiên">
-  <title>Cloud Computing Lab - TH1 và TH3</title>
+  <meta name="description" content="Tổng hợp bài thực hành Điện toán đám mây TH1 đến TH5">
+  <title>Cloud Computing Lab - TH1 đến TH5</title>
 
   <style>
     :root {
@@ -1155,11 +1155,237 @@
       </p>
     </section>
 
+
+    <!-- BAI THUC HANH 5 -->
+    <section id="th5">
+  <h2>15. Bài thực hành 5 – Triển khai qua các mô hình dịch vụ: PaaS, IaaS, SaaS</h2>
+  <p class="section-desc">
+    Triển khai Notes API trên Vercel theo mô hình PaaS/serverless, thiết lập CI bằng GitHub Actions,
+    đo độ trễ phản hồi và đối chiếu trách nhiệm chia sẻ giữa các nhà cung cấp cloud.
+  </p>
+
+  <div class="api-box">
+    <p><strong>Repository:</strong>
+      <a href="https://github.com/GiaBao14/notes-api-2324802010170" target="_blank" rel="noopener">GiaBao14/notes-api-2324802010170</a>
+    </p>
+    <p><strong>Vercel Production:</strong>
+      <a href="https://notes-api-2324802010170.vercel.app" target="_blank" rel="noopener">https://notes-api-2324802010170.vercel.app</a>
+    </p>
+    <p><strong>GitHub Actions:</strong>
+      <a href="https://github.com/GiaBao14/notes-api-2324802010170/actions/workflows/ci.yml" target="_blank" rel="noopener">Workflow CI</a>
+    </p>
+    <p><strong>Commit:</strong> 5ebd51d (Bai 5); 132653c (fix CI tests); f6e6bfd (Vercel configuration).</p>
+    <p><strong>Vercel region:</strong> sin1 (Singapore).</p>
+  </div>
+
+  <h3>15.1. Mục tiêu và phạm vi</h3>
+  <p>
+    Bài thực hành sử dụng lại Notes API đã xây dựng ở các bài trước. GitHub Actions tự động chạy
+    kiểm thử khi có push lên nhánh main hoặc pull request. Ứng dụng được triển khai lên Vercel dưới
+    dạng Serverless Function; MongoDB Atlas tiếp tục làm DBaaS và Supabase Storage lưu tệp đính kèm.
+  </p>
+  <p>
+    Phần Azure VM thuộc mô hình IaaS là nội dung tùy chọn. Tài khoản Azure được kiểm tra nhưng không
+    có Sponsorship/Subscription hoạt động nên không tạo VM, không đo độ trễ và không ghi nhận chi phí Azure.
+  </p>
+
+  <h3>15.2. Phần A – Kiểm thử tự động và GitHub Actions CI</h3>
+  <p>
+    Supertest được cài dưới dạng development dependency. Bộ kiểm thử sử dụng Node.js Test Runner và
+    không cần kết nối cơ sở dữ liệu, gồm bốn trường hợp:
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ca kiểm thử</th><th>Mục đích</th><th>Kết quả</th></tr></thead>
+      <tbody>
+        <tr><td>GET /</td><td>Kiểm tra endpoint gốc và trường message</td><td>PASS</td></tr>
+        <tr><td>GET /notes không token</td><td>Xác nhận middleware yêu cầu JWT</td><td>PASS – 401</td></tr>
+        <tr><td>POST /auth/login với email dạng object $gt</td><td>Từ chối dữ liệu sai kiểu</td><td>PASS – 401</td></tr>
+        <tr><td>Header Helmet</td><td>Kiểm tra x-content-type-options</td><td>PASS</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Chạy npm ci, npm test và npm audit --omit=dev --audit-level=critical. Kết quả cục bộ là 4 tests,
+    4 pass, 0 fail; npm audit trả về found 0 vulnerabilities. Workflow CI sử dụng ubuntu-latest,
+    actions/checkout@v4, actions/setup-node@v4 với Node.js 22 và cache npm.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lần chạy</th><th>Commit</th><th>Trạng thái</th><th>Ý nghĩa</th></tr></thead>
+      <tbody>
+        <tr><td>CI #1 – Bai 5</td><td>5ebd51d</td><td>Success</td><td>Pipeline đầu tiên chạy xanh</td></tr>
+        <tr><td>CI #2 – test CI failure</td><td>f9d34ca</td><td>Failure</td><td>Assert cố ý sai: API trả 200 nhưng test mong 201</td></tr>
+        <tr><td>CI #3 – fix CI tests</td><td>132653c</td><td>Success</td><td>Đã khôi phục assert về 200</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">
+    <strong>Nhận xét:</strong> Pipeline đã được chứng minh ở cả trạng thái thành công, thất bại do lỗi kiểm thử
+    và thành công sau khi sửa lỗi. Đây là bằng chứng CI thực sự chạy test, không chỉ là workflow được tạo trong repository.
+  </p>
+
+  <h3>15.3. Phần B – Triển khai PaaS/serverless trên Vercel</h3>
+  <p>
+    File api/index.js import Express app và hàm connectDB. Biến ready được khai báo ngoài handler để
+    lưu Promise kết nối MongoDB và tái sử dụng trong cùng một instance của Function. Khi kết nối thất bại,
+    catch đặt ready về undefined để request sau có thể thử lại.
+  </p>
+  <p>
+    File vercel.json cấu hình vùng sin1 và rewrite mọi đường dẫn /(.*) về /api. Project được import từ
+    repository GitHub, Root Directory là ./ và Application Preset chọn Other để dùng Serverless Function
+    trong thư mục api.
+  </p>
+  <p>
+    Bốn Environment Variables được khai báo trong Vercel ở môi trường Production và Preview:
+    MONGODB_URI, SUPABASE_URL, SUPABASE_SERVICE_KEY và JWT_SECRET. Các giá trị bí mật không được lưu trong mã nguồn hoặc trang báo cáo.
+  </p>
+  <div class="api-box">
+    <p><strong>Trạng thái triển khai:</strong> Deployed to Production.</p>
+    <p><strong>URL:</strong> <a href="https://notes-api-2324802010170.vercel.app" target="_blank" rel="noopener">notes-api-2324802010170.vercel.app</a></p>
+    <p><strong>Vùng thực thi:</strong> sin1 – Singapore.</p>
+  </div>
+
+  <h3>15.4. Kết quả kiểm thử API và CRUD trên Vercel</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Thao tác</th><th>HTTP</th><th>Kết quả ghi nhận</th></tr></thead>
+      <tbody>
+        <tr><td>GET /</td><td>200</td><td>Trả JSON “Xin chào từ đám mây!” và thông tin runtime.</td></tr>
+        <tr><td>GET /notes không token</td><td>401</td><td>Yêu cầu Bearer token.</td></tr>
+        <tr><td>POST /auth/register</td><td>201</td><td>Đăng ký tài khoản thử nghiệm thành công.</td></tr>
+        <tr><td>POST /auth/login</td><td>200</td><td>Đăng nhập thành công, JWT được lưu trong biến shell.</td></tr>
+        <tr><td>POST /notes</td><td>201</td><td>Tạo ghi chú và gắn owner theo JWT.</td></tr>
+        <tr><td>GET /notes/:id và GET /notes</td><td>200</td><td>Đọc một ghi chú và lấy danh sách ghi chú.</td></tr>
+        <tr><td>PUT /notes/:id</td><td>200</td><td>Cập nhật title, content và tags.</td></tr>
+        <tr><td>POST /notes/:id/attachment</td><td>200</td><td>Tải tệp lên bucket attachments của Supabase Storage.</td></tr>
+        <tr><td>DELETE /notes/:id</td><td>204</td><td>Xóa document ghi chú trong MongoDB.</td></tr>
+        <tr><td>GET /notes/:id sau khi xóa</td><td>404</td><td>Không tìm thấy ghi chú.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Ghi chú kiểm thử có tiêu đề “TH5 - Vercel CRUD test”, sau đó được cập nhật thành
+    “TH5 - Vercel CRUD updated”. Tệp th5-attachment.txt được tải lên bucket attachments; attachmentUrl
+    được lưu trong MongoDB. Route DELETE hiện chỉ xóa document MongoDB, object đã upload trong Supabase
+    vẫn còn trong bucket vì ứng dụng chưa triển khai thao tác xóa object.
+  </p>
+
+  <h3>15.5. Đo độ trễ khởi động lạnh trên Vercel</h3>
+  <p>
+    Sau khoảng nghỉ 15 phút, gửi liên tiếp năm request GET / và đo bằng curl -w "%{time_total}".
+    Các giá trị thực tế, đơn vị giây:
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lần đo</th><th>Thời gian (giây)</th><th>Diễn giải</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>1.210242</td><td>Lần gọi đầu sau khoảng nghỉ 15 phút</td></tr>
+        <tr><td>2</td><td>0.097473</td><td>Lần gọi tiếp theo</td></tr>
+        <tr><td>3</td><td>0.114929</td><td>Lần gọi tiếp theo</td></tr>
+        <tr><td>4</td><td>0.177246</td><td>Lần gọi tiếp theo</td></tr>
+        <tr><td>5</td><td>0.067481</td><td>Lần gọi tiếp theo</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Trung bình bốn lần gọi sau là 0.11428225 giây (xấp xỉ 0.114282 giây). Lần gọi đầu 1.210242 giây,
+    cao hơn khoảng 10.59 lần so với trung bình bốn lần sau.
+  </p>
+  <p class="note">
+    Đây là tổng thời gian phản hồi HTTP quan sát bằng curl, gồm độ trễ mạng và xử lý tại nền tảng;
+    không phải phép đo cô lập riêng thời gian khởi tạo Function. Một lần đo không bảo đảm mọi lần cold start có cùng độ trễ.
+  </p>
+
+  <h3>15.6. Phần C – Azure IaaS (tùy chọn, không triển khai)</h3>
+  <p>
+    Azure Sponsorships hiển thị tài khoản không có Sponsorship đang hoạt động; trang Subscriptions trong
+    directory Trường Đại học Thủ Dầu Một không có subscription nào. Vì vậy, không tạo Azure VM B1s,
+    không đo độ trễ Azure và không ghi nhận chi phí Azure. Các số liệu Azure được để ở trạng thái
+    “Chưa triển khai/Không có số liệu thực đo”, không ước lượng thay cho kết quả thực tế.
+  </p>
+
+  <h3>15.7. Ma trận trách nhiệm chia sẻ</h3>
+  <p>NCC là nhà cung cấp dịch vụ cloud; Nhóm là nhóm phát triển/vận hành ứng dụng.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lớp</th><th>Azure VM (IaaS)</th><th>Vercel (PaaS)</th><th>MongoDB Atlas (DBaaS)</th><th>GitHub (SaaS)</th></tr></thead>
+      <tbody>
+        <tr><td>Phần cứng, mạng vật lý</td><td>NCC</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+        <tr><td>Ảo hóa</td><td>NCC</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+        <tr><td>Hệ điều hành, vá lỗi</td><td>Nhóm</td><td>NCC</td><td>NCC</td><td>NCC</td></tr>
+        <tr><td>Runtime (Node.js, MongoDB server)</td><td>Nhóm</td><td>NCC</td><td>NCC</td><td>Nhóm*</td></tr>
+        <tr><td>Mã ứng dụng</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm</td></tr>
+        <tr><td>Dữ liệu và phân quyền truy cập</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm</td><td>Nhóm</td></tr>
+        <tr><td>Co giãn khi tải tăng</td><td>Nhóm</td><td>NCC</td><td>Nhóm**</td><td>NCC</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    * GitHub quản lý hạ tầng hosted runner; nhóm khai báo Node.js 22 trong actions/setup-node và quản lý workflow.
+    ** Với MongoDB Atlas Free M0 được dùng trong bài, nhóm theo dõi tải và quyết định nâng cấu hình; nhà cung cấp quản lý hạ tầng và database engine.
+  </p>
+
+  <h3>15.8. Bảng so sánh số liệu</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tiêu chí</th><th>Vercel</th><th>Azure VM</th></tr></thead>
+      <tbody>
+        <tr><td>Số bước thao tác đến khi chạy được</td><td>5 nhóm bước chính: cài GitHub App, Import repo, chọn Other/root ./, khai báo 4 biến, Create Project/Deploy.</td><td>Không triển khai.</td></tr>
+        <tr><td>Lần gọi đầu / trung bình 4 lần sau</td><td>1.210242 s / 0.114282 s.</td><td>Không đo.</td></tr>
+        <tr><td>Ai cập nhật Node.js khi có bản vá</td><td>NCC quản lý runtime nền tảng; Nhóm cập nhật dependencies và theo dõi runtime version.</td><td>Nhóm cập nhật Node.js và hệ điều hành trên VM.</td></tr>
+        <tr><td>Chi phí trong tháng</td><td>Gói Hobby niêm yết 0 USD/tháng; chi phí hóa đơn thực tế chưa được đối chiếu. Hobby dành cho mục đích cá nhân/phi thương mại.</td><td>Không tạo VM, không phát sinh chi phí Azure trong bài.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Trang giá Vercel niêm yết Hobby 0 USD/tháng và Pro 20 USD/tháng. Điều khoản Vercel giới hạn Hobby
+    cho mục đích cá nhân hoặc phi thương mại; cửa hàng kinh doanh cần đánh giá gói phù hợp. Chi phí sử dụng
+    thực tế phụ thuộc mức tiêu thụ dịch vụ.
+  </p>
+
+  <h3>15.9. Câu hỏi phản biện</h3>
+  <h4>Câu 1. Đề xuất mô hình cho cửa hàng nhỏ ở Thủ Dầu Một</h4>
+  <p>
+    Với lưu lượng thấp và tập trung vào giờ trưa, tối, PaaS/serverless phù hợp hơn IaaS trong giai đoạn đầu
+    vì cửa hàng không cần tự quản trị VM, hệ điều hành và runtime. Số đo thực nghiệm ghi nhận lần gọi đầu
+    sau khoảng nghỉ là 1.210242 giây, trung bình bốn lần sau là 0.114282 giây. Cần chú ý cold start ở các
+    thao tác quan trọng, tối ưu khởi tạo và kết nối DB. Vì đây là hoạt động thương mại, cần chọn gói phù hợp;
+    không mặc nhiên dùng gói Hobby vốn dành cho mục đích cá nhân/phi thương mại.
+  </p>
+  <h4>Câu 2. Vì sao biến ready nằm ngoài handler?</h4>
+  <p>
+    ready giữ Promise kết nối MongoDB ở phạm vi module để những request tiếp theo trong cùng một instance
+    tái sử dụng kết nối thay vì tạo mới ở mỗi request. Nếu mỗi request mở một kết nối mới, nhiều request đồng
+    thời có thể gây connection storm, tốn tài nguyên và có nguy cơ vượt giới hạn kết nối 500 của gói Free
+    theo giả định đề bài. Biến module chỉ được tái sử dụng trong phạm vi một instance, không phải bộ nhớ dùng chung giữa mọi instance.
+  </p>
+  <h4>Câu 3. Vì sao GitHub vừa là SaaS vừa có đặc điểm PaaS?</h4>
+  <p>
+    Giao diện web quản lý repository, commit, issue và pull request là SaaS. GitHub Actions cung cấp môi trường
+    thực thi workflow tự động; Codespaces cung cấp môi trường phát triển trực tuyến. Hai dịch vụ này có đặc
+    điểm PaaS. Ranh giới phụ thuộc dịch vụ cụ thể và phần trách nhiệm mà người dùng phải tự quản lý.
+  </p>
+
+  <h3>15.10. Kết luận và tài liệu tham khảo</h3>
+  <p>
+    Notes API đã được triển khai thành công lên Vercel; GitHub Actions có một lần Success, một lần Failure do
+    assert cố ý sai và lần Success sau khi sửa. Các thao tác đăng ký, đăng nhập, CRUD và upload tệp đều được
+    kiểm tra qua Vercel. Phần Azure IaaS không triển khai do không có Subscription/Sponsorship đang hoạt động.
+  </p>
+  <p><strong>Tài liệu:</strong>
+    <a href="https://docs.github.com/en/actions" target="_blank" rel="noopener">GitHub Actions Docs</a>;
+    <a href="https://vercel.com/docs/functions" target="_blank" rel="noopener">Vercel Functions</a>;
+    <a href="https://vercel.com/pricing" target="_blank" rel="noopener">Vercel Pricing</a>;
+    <a href="https://www.mongodb.com/docs/drivers/node/current/connect/connection-options/connection-pools/" target="_blank" rel="noopener">MongoDB Node.js Connection Pools</a>;
+    <a href="https://supabase.com/docs/guides/storage" target="_blank" rel="noopener">Supabase Storage</a>.
+  </p>
+</section>
   </main>
 
   <footer>
     <div class="container">
-      TH1–TH4 · Cloud Computing Lab · MSSV: 2324802010170
+      TH1–TH5 · Cloud Computing Lab · MSSV: 2324802010170
     </div>
   </footer>
 </body>
