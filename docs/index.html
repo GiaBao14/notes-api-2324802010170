@@ -1381,11 +1381,169 @@
     <a href="https://supabase.com/docs/guides/storage" target="_blank" rel="noopener">Supabase Storage</a>.
   </p>
 </section>
-  </main>
+
+
+<section id="th6">
+  <h2>16. Bài thực hành 6 – Giám sát, chịu lỗi và đảm bảo chất lượng dịch vụ</h2>
+  <p class="section-desc">
+    Bài thực hành mở rộng Notes API bằng cơ chế kiểm tra sức khỏe dịch vụ, khả năng thử kết nối lại cơ sở dữ liệu,
+    thu thập metrics với Prometheus, trực quan hóa bằng Grafana và kiểm thử tải bằng k6 trên môi trường local và Vercel.
+  </p>
+
+  <div class="api-box">
+    <p><strong>Repository:</strong>
+      <a href="https://github.com/GiaBao14/notes-api-2324802010170" target="_blank" rel="noopener">GiaBao14/notes-api-2324802010170</a>
+    </p>
+    <p><strong>Vercel Production:</strong>
+      <a href="https://notes-api-2324802010170.vercel.app" target="_blank" rel="noopener">https://notes-api-2324802010170.vercel.app</a>
+    </p>
+    <p><strong>Health endpoint:</strong>
+      <a href="https://notes-api-2324802010170.vercel.app/health" target="_blank" rel="noopener">/health</a>
+    </p>
+    <p><strong>Commit triển khai:</strong> 858d6fc – Bai 6 - monitoring and health checks.</p>
+  </div>
+
+  <h3>16.1. Mục tiêu và môi trường</h3>
+  <p>
+    Mục tiêu là theo dõi tình trạng hoạt động của Notes API, phát hiện trạng thái cơ sở dữ liệu không sẵn sàng,
+    ghi nhận thời gian xử lý HTTP và đánh giá khả năng đáp ứng khi có nhiều yêu cầu đồng thời. Môi trường thực hiện
+    gồm GitHub Codespaces, Node.js 22, Docker Compose, MongoDB Atlas, Prometheus, Grafana, k6 và Vercel.
+  </p>
+
+  <h3>16.2. Phần A – Health Check và Fault Tolerance</h3>
+  <p>
+    Hàm kết nối MongoDB trong <code>src/db.js</code> được bổ sung cơ chế thử lại tối đa 5 lần. Khi một lần kết nối
+    thất bại, thời gian chờ tăng theo cấp số nhân: 1, 2, 4 và 8 giây; mỗi lần lựa chọn máy chủ có thời hạn 5 giây.
+    Cơ chế này giúp ứng dụng có cơ hội phục hồi khi lỗi kết nối chỉ mang tính tạm thời.
+  </p>
+  <p>
+    Endpoint <code>/health</code> kiểm tra trạng thái kết nối Mongoose. Khi <code>readyState === 1</code>, API trả
+    HTTP 200 với <code>status: ok</code> và <code>db: up</code>. Khi cơ sở dữ liệu chưa sẵn sàng, API trả HTTP 503
+    với <code>status: degraded</code> và <code>db: down</code>. Trên Vercel, hàm serverless thử kết nối một lần cho
+    mỗi instance đang khởi tạo; lỗi kết nối được xử lý để endpoint vẫn có thể phản ánh trạng thái degraded.
+  </p>
+  <p>
+    Kiểm thử local ghi nhận cả trạng thái khỏe mạnh HTTP 200 và trạng thái mô phỏng mất kết nối HTTP 503. Sau khi
+    triển khai commit <code>858d6fc</code>, endpoint production trả HTTP 200 với <code>status: ok</code>,
+    <code>db: up</code> và <code>version: 858d6fc</code>. Health check hiện tập trung vào MongoDB; chưa kiểm tra
+    tình trạng Supabase Storage.
+  </p>
+  <figure>
+    <img src="assets/th6/th6-health-simulation.png" alt="Kiểm tra health endpoint ở trạng thái bình thường và mô phỏng cơ sở dữ liệu không sẵn sàng" loading="lazy" style="width:100%;max-width:900px;display:block;margin:auto;border-radius:8px;">
+    <figcaption>Hình 16.1. Kiểm tra HTTP 200 khi MongoDB kết nối và HTTP 503 khi mô phỏng mất kết nối trong tiến trình kiểm thử local.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/th6/th6-health-metrics-local.png" alt="Kiểm tra health endpoint và số liệu metrics trên local" loading="lazy" style="width:100%;max-width:900px;display:block;margin:auto;border-radius:8px;">
+    <figcaption>Hình 16.2. Health endpoint local trả HTTP 200; các request được ghi nhận trong metrics.</figcaption>
+  </figure>
+
+  <h3>16.3. Phần B – Thu thập và trực quan hóa metrics bằng Prometheus, Grafana</h3>
+  <p>
+    Ứng dụng sử dụng thư viện <code>@prometheus-io/client</code> để tạo Registry, thu thập các metrics mặc định
+    của tiến trình và ghi nhận histogram <code>http_request_duration_seconds</code>. Histogram được gắn nhãn
+    theo method, route và status. Middleware đo thời gian xử lý request đến sự kiện response kết thúc.
+    Endpoint <code>/metrics</code> chỉ được bật khi biến môi trường <code>ENABLE_METRICS=true</code>.
+  </p>
+  <p>
+    Prometheus được cấu hình scrape mỗi 5 giây từ target <code>api:3000</code>. Giao diện Targets ghi nhận job
+    <code>notes-api</code> ở trạng thái UP (1/1 target). Grafana sử dụng Prometheus làm data source với URL nội bộ
+    <code>http://prometheus:9090</code>.
+  </p>
+  <figure>
+    <img src="assets/th6/th6-prometheus-target.png" alt="Prometheus target notes-api ở trạng thái UP" loading="lazy" style="width:100%;max-width:900px;display:block;margin:auto;border-radius:8px;">
+    <figcaption>Hình 16.3. Prometheus scrape thành công target notes-api – trạng thái UP.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/th6/th6-grafana-datasource.png" alt="Grafana data source kết nối tới Prometheus" loading="lazy" style="width:100%;max-width:900px;display:block;margin:auto;border-radius:8px;">
+    <figcaption>Hình 16.4. Cấu hình Grafana data source trỏ tới Prometheus.</figcaption>
+  </figure>
+  <p>
+    Dashboard <code>TH6 - Notes API Monitoring</code> gồm bốn panel: tốc độ request theo route, độ trễ p95,
+    tỷ lệ lỗi HTTP 5xx và bộ nhớ resident của tiến trình. Các biểu đồ giúp quan sát lưu lượng, độ trễ, lỗi máy chủ
+    và mức sử dụng bộ nhớ trong cùng một giao diện.
+  </p>
+  <figure>
+    <img src="assets/th6/th6-grafana-dashboard.png" alt="Dashboard Grafana Notes API với bốn biểu đồ giám sát" loading="lazy" style="width:100%;max-width:1000px;display:block;margin:auto;border-radius:8px;">
+    <figcaption>Hình 16.5. Dashboard Grafana hoàn chỉnh với bốn panel giám sát Notes API.</figcaption>
+  </figure>
+
+  <h3>16.4. Phần C – Kiểm thử tải bằng k6</h3>
+  <p>
+    Kịch bản <code>monitoring/load.js</code> tạo tải theo ba giai đoạn: tăng dần lên 10 virtual users trong 20 giây,
+    duy trì 10 virtual users trong 40 giây rồi giảm về 0 trong 10 giây. Mỗi vòng lặp gửi GET <code>/notes</code>
+    với Bearer JWT và kiểm tra phản hồi HTTP 200. Hai ngưỡng được đặt là p95 nhỏ hơn 800 ms và tỷ lệ request lỗi
+    nhỏ hơn 1%.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Chỉ số</th><th>Local</th><th>Vercel Production</th><th>Ngưỡng</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Tổng HTTP requests</td><td>556</td><td>542</td><td>–</td></tr>
+        <tr><td>Virtual users tối đa</td><td>10</td><td>10</td><td>10</td></tr>
+        <tr><td>Thời gian phản hồi trung bình</td><td>5,95 ms</td><td>31,33 ms</td><td>–</td></tr>
+        <tr><td>p95 response time</td><td>8,50 ms</td><td>48,01 ms</td><td>&lt; 800 ms</td></tr>
+        <tr><td>HTTP request failed</td><td>0%</td><td>0%</td><td>&lt; 1%</td></tr>
+        <tr><td>Checks thành công</td><td>556/556 (100%)</td><td>542/542 (100%)</td><td>100%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Cả hai môi trường đều đạt ngưỡng cấu hình. Kết quả Vercel có p95 cao hơn local (48,01 ms so với 8,50 ms),
+    nhưng vẫn thấp hơn đáng kể ngưỡng 800 ms. Đây là số liệu đo trong kịch bản 10 virtual users; phép đo chưa
+    tách riêng độ trễ mạng, thời gian xử lý serverless và thời gian truy vấn cơ sở dữ liệu.
+  </p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start;">
+    <figure style="margin:0;">
+      <img src="assets/th6/th6-k6-local.png" alt="Kết quả k6 kiểm thử tải local" loading="lazy" style="width:100%;display:block;border-radius:8px;">
+      <figcaption>Hình 16.6. Kết quả k6 trên môi trường local: 556 requests, p95 8,50 ms, tỷ lệ lỗi 0%.</figcaption>
+    </figure>
+    <figure style="margin:0;">
+      <img src="assets/th6/th6-k6-vercel.png" alt="Kết quả k6 kiểm thử tải trên Vercel" loading="lazy" style="width:100%;display:block;border-radius:8px;">
+      <figcaption>Hình 16.7. Kết quả k6 trên Vercel: 542 requests, p95 48,01 ms, tỷ lệ lỗi 0%.</figcaption>
+    </figure>
+  </div>
+
+  <h3>16.5. Câu hỏi phản biện</h3>
+  <p><strong>1. Vì sao endpoint /health trả HTTP 503 khi MongoDB chưa kết nối?</strong><br>
+    Vì Notes API phụ thuộc vào MongoDB để thực hiện các chức năng ghi chú. HTTP 503 thể hiện dịch vụ hiện chưa
+    sẵn sàng, giúp hệ thống giám sát phân biệt trạng thái hoạt động bình thường với trạng thái suy giảm.</p>
+  <p><strong>2. /health có kiểm tra Supabase Storage không?</strong><br>
+    Không. Phiên bản hiện tại chỉ kiểm tra kết nối MongoDB. MongoDB là thành phần dữ liệu cốt lõi của các thao tác
+    ghi chú; Supabase Storage phục vụ tệp đính kèm. Có thể mở rộng bằng một phép kiểm tra riêng cho Storage hoặc
+    readiness check tổng hợp nếu yêu cầu vận hành cần theo dõi cả hai.</p>
+  <p><strong>3. Exponential backoff hoạt động như thế nào và có thể gây thundering herd không?</strong><br>
+    Khi kết nối thất bại, ứng dụng chờ lần lượt 1, 2, 4 và 8 giây trước các lần thử tiếp theo. Cách này tránh retry
+    liên tục với khoảng nghỉ cố định. Tuy nhiên, nhiều instance cùng retry theo lịch giống nhau vẫn có thể tạo
+    thundering herd. Bản hiện tại chưa có jitter; có thể bổ sung jitter, giới hạn thời gian retry và circuit breaker.</p>
+  <p><strong>4. Vì sao dùng Histogram thay vì chỉ tính thời gian trung bình?</strong><br>
+    Histogram lưu phân bố thời gian xử lý theo các bucket, cho phép truy vấn percentile như p95. Giá trị trung bình
+    có thể che khuất nhóm request chậm ở phần đuôi phân bố, trong khi p95 thể hiện tốt hơn trải nghiệm của phần lớn
+    request có độ trễ cao.</p>
+  <p><strong>5. Ý nghĩa của hai ngưỡng k6 p95 &lt; 800 ms và request failed &lt; 1% là gì?</strong><br>
+    Ngưỡng thứ nhất yêu cầu 95% request có thời gian phản hồi dưới 800 ms. Ngưỡng thứ hai giới hạn tỷ lệ request
+    thất bại dưới 1%. Trong lần chạy này, local có p95 8,50 ms và Vercel có p95 48,01 ms; cả hai đều có tỷ lệ lỗi 0%.</p>
+  <p><strong>6. Vì sao p95 trên Vercel cao hơn local?</strong><br>
+    Kiểm thử production đi qua mạng và nền tảng serverless từ Codespaces, trong khi local gọi API trong môi trường
+    gần hơn. Vì vậy p95 production có thể cao hơn. Tuy nhiên, phép đo này chưa tách riêng từng thành phần độ trễ,
+    nên không thể kết luận chính xác phần chênh lệch đến từ mạng, serverless hay cơ sở dữ liệu.</p>
+
+  <h3>16.6. Kết luận</h3>
+  <p>
+    Notes API đã được bổ sung health check, cơ chế thử lại kết nối MongoDB theo exponential backoff, thu thập metrics
+    bằng Prometheus, trực quan hóa bằng Grafana và kiểm thử tải bằng k6. Prometheus ghi nhận target UP, dashboard
+    hiển thị đủ bốn nhóm metrics, và hai lần chạy k6 trên local và Vercel đều đạt các ngưỡng đã cấu hình. Kết quả
+    cho thấy hệ thống đáp ứng được kịch bản tải thử nghiệm tối đa 10 virtual users trong phạm vi đo đã thực hiện.
+  </p>
+</section>
+
+
+</main>
 
   <footer>
     <div class="container">
-      TH1–TH5 · Cloud Computing Lab · MSSV: 2324802010170
+      TH1–TH6 · Cloud Computing Lab · MSSV: 2324802010170
     </div>
   </footer>
 </body>
